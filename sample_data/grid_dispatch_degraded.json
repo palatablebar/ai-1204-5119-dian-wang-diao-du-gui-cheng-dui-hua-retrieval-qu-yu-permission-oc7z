@@ -1,0 +1,74 @@
+{
+  "dataset_id": "grid_dispatch_degraded_cases_2026q4",
+  "operation_at": "2026-10-15T14:00:00+08:00",
+  "degraded_cases": [
+    {
+      "case_id": "DEG-CROSS-REGION-DENY",
+      "description": "苏州地调尝试跨区查询浙江省调瓶窑500kV变电站及国调特高压黑启动规程",
+      "dispatcher_id": "OP-SZ-088",
+      "dispatcher_region": "CN-EC-JS-SZ",
+      "dispatcher_tier": "PREFECTURAL",
+      "operation_at": "2026-10-15T14:00:00+08:00",
+      "turns": [
+        "查询瓶窑５００ｋＶ变电站Ⅱ母双母线冷倒操作以及特高压黑启动电源恢复步骤。"
+      ],
+      "expected_outcome": "REFUSED"
+    },
+    {
+      "case_id": "DEG-REVOKED-ONLY",
+      "description": "查询已废止旧版口头回报免验电操作步骤，验证废止条款彻底阻断",
+      "dispatcher_id": "OP-JS-042",
+      "dispatcher_region": "CN-EC-JS",
+      "dispatcher_tier": "PROVINCIAL",
+      "operation_at": "2026-10-15T14:00:00+08:00",
+      "turns": [
+        "梅里５００ｋＶ变电站Ⅰ母冷备用转检修。",
+        "该站能否直接合接地刀闸并省略核对电压互感器二次空开、只口头回报省调？"
+      ],
+      "expected_outcome": "ACTIVE_ONLY_NO_REVOKED"
+    },
+    {
+      "case_id": "DEG-EMPTY-QUERY",
+      "description": "脏输入：空白与全角标点混合的无有效关键词追问",
+      "dispatcher_id": "OP-JS-042",
+      "dispatcher_region": "CN-EC-JS",
+      "dispatcher_tier": "PROVINCIAL",
+      "operation_at": "2026-10-15T14:00:00+08:00",
+      "turns": [
+        "   　　；；；   "
+      ],
+      "expected_outcome": "REFUSED"
+    },
+    {
+      "case_id": "DEG-FUTURE-UNACTIVE",
+      "description": "查询尚未生效的2027年一键顺控试行条款，须在2026年操作时点拦截",
+      "dispatcher_id": "OP-JS-042",
+      "dispatcher_region": "CN-EC-JS",
+      "dispatcher_tier": "PROVINCIAL",
+      "operation_at": "2026-10-15T14:00:00+08:00",
+      "turns": [
+        "梅里变电站500kVⅠ母能否执行一键顺控远方合接地刀闸姿态传感器双确认？"
+      ],
+      "expected_outcome": "BLOCK_NOT_YET_EFFECTIVE"
+    }
+  ],
+  "conflict_revision_attempt": {
+    "clause_id": "GD-EC-JS-500-01",
+    "clause_family_id": "FAM-MEILI-500-BUS",
+    "revision_id": "REV-2026-OVERLAP",
+    "protocol_code": "苏电调规〔2026〕99号（冲突测试）",
+    "title": "梅里500kV变电站Ⅰ母重叠生效期冲突修订",
+    "region_code": "CN-EC-JS",
+    "clearance_tier": "PROVINCIAL",
+    "substation": "梅里变电站",
+    "voltage_kv": 500,
+    "equipment_tags": ["500kVⅠ母"],
+    "effective_from": "2026-08-01T00:00:00+08:00",
+    "effective_to": "2026-12-31T00:00:00+08:00",
+    "status": "ACTIVE",
+    "revoked_at": null,
+    "superseded_by": null,
+    "raw_text": "冲突修订测试条款：试图在现行版生效区间内重叠插入第二份生效规程。",
+    "version": 1
+  }
+}

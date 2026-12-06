@@ -1,0 +1,14 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "18319:8000"
+    environment:
+      GRID_RAG_HOST: "0.0.0.0"
+      GRID_RAG_PORT: "8000"
+      GRID_RAG_DB_PATH: "/tmp/grid_rag_sentinel.db"
+      GRID_RAG_CONFIG_PATH: "/app/configs/grid_dispatch_rag.json"
+      GRID_RAG_EXPORT_DIR: "/tmp/grid_rag_exports"
+    restart: unless-stopped

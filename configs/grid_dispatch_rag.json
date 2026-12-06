@@ -1,0 +1,37 @@
+{
+  "service_name": "grid-rag-sentinel",
+  "schema_version": "2026.1",
+  "retrieval": {
+    "bm25_k1": 1.4,
+    "bm25_b": 0.72,
+    "rrf_k": 40,
+    "lexical_weight": 0.55,
+    "semantic_weight": 0.45,
+    "top_k": 5,
+    "min_fused_score": 0.005,
+    "temperature": 1.0,
+    "cache_capacity": 256
+  },
+  "clearance": {
+    "tier_rank": {
+      "NATIONAL": 4,
+      "REGIONAL": 3,
+      "PROVINCIAL": 2,
+      "PREFECTURAL": 1
+    },
+    "strict_region_isolation": true,
+    "allow_downward_inheritance": true
+  },
+  "evidence": {
+    "min_span_chars": 8,
+    "max_sentences": 4,
+    "require_exact_substring": true,
+    "refuse_when_empty": true
+  },
+  "storage": {
+    "busy_timeout_ms": 5000,
+    "max_lock_retries": 5,
+    "retry_base_ms": 15,
+    "wal_synchronous": "NORMAL"
+  }
+}

@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "grid-rag-sentinel"
+version = "1.0.0"
+description = "Power grid dispatch protocol conversational RAG with regional ACL pruning and revision invalidation."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+grid-rag-sentinel = "grid_rag_sentinel.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

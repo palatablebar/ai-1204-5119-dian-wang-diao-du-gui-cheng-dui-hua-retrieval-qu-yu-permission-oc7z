@@ -42,6 +42,12 @@ def load_runtime_config(config_path: str | Path | None = None) -> dict[str, Any]
             "min_fused_score": 0.005,
             "temperature": 1.0,
             "cache_capacity": 256,
+            "voltage_mismatch_policy": "block",
+            "voltage_mismatch_lexical_penalty": 0.15,
+            "voltage_mismatch_semantic_penalty": 0.30,
+            "cross_station_lexical_penalty": 0.15,
+            "cross_station_semantic_penalty": 0.25,
+            "context_rerank": True,
         },
         "clearance": {
             "tier_rank": {

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from dataclasses import dataclass
+from typing import Sequence
 
 from .contracts import (
     CorefResolution,
@@ -12,6 +14,7 @@ from .contracts import (
     NormalizedTextMap,
     ParseTurnRequest,
     ResolvedDispatchQuery,
+    StationVoltageBinding,
 )
 
 # Domain patterns executed on NFKC-normalized text with exact offset projection back to raw text.
@@ -26,6 +29,29 @@ BREAKER_PATTERN = re.compile(r"(\d{3,4}断路器|母联断路器|旁路断路器
 
 LEADING_NOISE_RE = re.compile(
     r"^(?:.*?(?:计划对|准备对|拟对|计划操作|准备操作|同时安排|执行|操作|查询|安排|关于|针对|在|对|将|和|与))"
+)
+
+# Leading action / switch / discourse wording that may be captured inside the station
+# name regex prefix (e.g. "现在切换到车坊变电站", "先问梅里…", "以及车坊…"). The
+# repeated group strips a whole chain so canonical station names stay place names such
+# as "车坊变电站" rather than "换到车坊变电站".
+STATION_PREFIX_NOISE_RE = re.compile(
+    r"^(?:"
+    # Multi-char action / discourse / switch phrases first (alternation order matters).
+    r"计划对|准备对|拟对|计划操作|准备操作|同时安排|需要了解|想了解|了解一下|"
+    r"先问一下|先问|请问|问一下|询问|查询|"
+    r"然后切换到|接着切换到|随后切换到|再切换到|再切换至|再切换为|再切换成|"
+    r"切换到|切换至|切换为|切换成|切换|"
+    r"转换到|转换至|转换为|转到|转至|转为|转入|再转到|再转至|"
+    r"换到|换至|换成|更换到|再换到|改到|改至|来到|前往|进入|"
+    r"现在|当前|目前|随后|接着|然后|"
+    r"执行|操作|安排|关于|针对|"
+    # Connectives and single-char leading function words.
+    r"以及|并且|而且|还是|或者|"
+    r"再|又|并|且|还|也|就|都|已|已经|正|正在|先|后|"
+    r"需|需要|要|想|请|帮|把|"
+    r"到|在|对|将|和|与|同|跟|从|由|向|往|朝|于"
+    r")+"
 )
 
 PRONOUN_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -99,15 +125,111 @@ def extract_domain_tokens(text: str) -> tuple[str, ...]:
 
 
 def _canonical_substation(prefix: str, suffix: str) -> tuple[str, int]:
-    """Strip leading action verbs from substation prefix and return (canonical, trimmed_chars)."""
-    m = LEADING_NOISE_RE.match(prefix)
-    trimmed = len(m.group(0)) if m else 0
+    """Strip leading action/switch verbs from substation prefix.
+
+    Returns ``(canonical_name, trimmed_prefix_chars)`` where ``trimmed`` is the number
+    of leading normalized characters removed from ``prefix`` so the caller can project
+    the entity span back to the exact raw offset of the canonical name.
+    """
+    noise = STATION_PREFIX_NOISE_RE.match(prefix)
+    trimmed = len(noise.group(0)) if noise else 0
     cleaned = prefix[trimmed:].strip()
     if len(cleaned) > 4:
         extra = len(cleaned) - 4
         trimmed += extra
         cleaned = cleaned[-4:]
+    if not cleaned:
+        cleaned = prefix[-4:].strip()
+        trimmed = max(0, len(prefix) - len(cleaned))
     return (f"{cleaned}{suffix}" if cleaned else suffix), trimmed
+
+
+@dataclass(frozen=True)
+class _StationObservation:
+    """One explicit station mention in a single turn with its same-turn voltage pairing."""
+
+    station: str
+    voltage_kv: int | None
+    turn_index: int
+    position: int
+    basis: str
+
+
+_STATION_SUFFIX_TAIL_RE = re.compile(r"(?:变电站|换流站|开关站|升压站)$")
+
+
+def _station_core_name(station: str) -> str:
+    """Return the place-name core of a canonical station (梅里变电站 -> 梅里)."""
+    return _STATION_SUFFIX_TAIL_RE.sub("", str(station or "").strip())
+
+
+def _station_voltage_link_score(
+    station_span: EntityOffsetSpan, voltage_span: EntityOffsetSpan
+) -> int:
+    """Score how confidently a voltage span belongs to a station span in one turn.
+
+    3 = voltage text is contained in the station match (e.g. 梅里500kV变电站);
+    2 = raw intervals overlap; 1 = immediately adjacent (within 6 raw chars); 0 = no link.
+    """
+    s1, e1 = station_span.char_start, station_span.char_end
+    s2, e2 = voltage_span.char_start, voltage_span.char_end
+    if s2 >= s1 and e2 <= e1:
+        return 3
+    if s2 < e1 and s1 < e2:
+        return 2
+    gap = max(s1, s2) - min(e1, e2)
+    if 0 <= gap <= 6:
+        return 1
+    return 0
+
+
+def pair_turn_station_voltages(spans: Sequence[EntityOffsetSpan]) -> tuple[_StationObservation, ...]:
+    """Bind each explicit station mention in one turn to its co-mentioned voltage.
+
+    Pairing is resolved locally per turn and greedily by strongest interval link, so a
+    multi-station utterance keeps independent ``station -> voltage`` correspondences
+    instead of producing a cross-product flat voltage list.
+    """
+    station_spans = [sp for sp in spans if sp.entity_type == "substation"]
+    voltage_spans = [sp for sp in spans if sp.entity_type == "voltage_kv"]
+    observations: list[_StationObservation] = []
+    used_voltages: set[int] = set()
+
+    for station_span in sorted(station_spans, key=lambda sp: (sp.char_start, sp.char_end)):
+        best_score = 0
+        best_voltage_index: int | None = None
+        for voltage_index, voltage_span in enumerate(voltage_spans):
+            if voltage_index in used_voltages:
+                continue
+            score = _station_voltage_link_score(station_span, voltage_span)
+            if score > best_score:
+                best_score = score
+                best_voltage_index = voltage_index
+        if best_voltage_index is not None:
+            used_voltages.add(best_voltage_index)
+            voltage_span = voltage_spans[best_voltage_index]
+            kv_value = int(voltage_span.canonical_value.replace("kV", ""))
+            basis = "same_turn_span" if best_score >= 3 else "same_turn_proximity"
+            observations.append(
+                _StationObservation(
+                    station=station_span.canonical_value,
+                    voltage_kv=kv_value,
+                    turn_index=station_span.turn_index,
+                    position=station_span.char_start,
+                    basis=basis,
+                )
+            )
+        else:
+            observations.append(
+                _StationObservation(
+                    station=station_span.canonical_value,
+                    voltage_kv=None,
+                    turn_index=station_span.turn_index,
+                    position=station_span.char_start,
+                    basis="station_mention",
+                )
+            )
+    return tuple(observations)
 
 
 def _clean_line_name(matched_text: str) -> tuple[str, int]:
@@ -203,7 +325,13 @@ class DispatchTurnResolver:
         return text_map, spans
 
     def resolve_request(self, request: ParseTurnRequest) -> ResolvedDispatchQuery:
-        """Resolve multi-turn dispatcher inquiries while preserving character-level offsets."""
+        """Resolve multi-turn dispatcher inquiries while preserving character-level offsets.
+
+        Beyond pronoun coreference this builds a per-station voltage ledger: historical
+        stations are retained individually instead of being compressed into one last
+        entity, and the current focus bindings are recomputed for every request so a
+        station switch releases the old station's voltage from retrieval context.
+        """
         if not request.turns:
             return ResolvedDispatchQuery(
                 session_id=request.session_id,
@@ -223,21 +351,53 @@ class DispatchTurnResolver:
 
         all_spans: list[EntityOffsetSpan] = []
         latest_entity_by_type: dict[str, tuple[str, int]] = {}
-        latest_voltage_kv: tuple[int, int] | None = None
         last_map = build_normalized_text_map("")
         latest_turn = request.turns[-1]
+        latest_position = len(request.turns) - 1
 
-        for turn in request.turns[:-1]:
-            _, spans = self.extract_entities_from_turn(turn)
+        # Station ledger: one row per canonical station seen in the conversation, in
+        # first-mention order. Voltage is always attached to its own station, never to
+        # a global "latest voltage" slot that a station switch could corrupt.
+        station_order: list[str] = []
+        ledger: dict[str, StationVoltageBinding] = {}
+        observations_by_turn: dict[int, tuple[_StationObservation, ...]] = {}
+        latest_spans: list[EntityOffsetSpan] = []
+
+        for position, turn in enumerate(request.turns):
+            text_map, spans = self.extract_entities_from_turn(turn)
             all_spans.extend(spans)
-            for sp in spans:
-                if sp.entity_type == "voltage_kv":
-                    latest_voltage_kv = (int(sp.canonical_value.replace("kV", "")), turn.turn_index)
-                else:
-                    latest_entity_by_type[sp.entity_type] = (sp.canonical_value, turn.turn_index)
+            observations = pair_turn_station_voltages(spans)
+            observations_by_turn[position] = observations
 
-        last_map, latest_spans = self.extract_entities_from_turn(latest_turn)
-        all_spans.extend(latest_spans)
+            if position == latest_position:
+                last_map = text_map
+                latest_spans = list(spans)
+            else:
+                for sp in spans:
+                    if sp.entity_type != "voltage_kv":
+                        latest_entity_by_type[sp.entity_type] = (sp.canonical_value, turn.turn_index)
+
+            for obs in observations:
+                if obs.station not in ledger:
+                    station_order.append(obs.station)
+                    ledger[obs.station] = StationVoltageBinding(
+                        station=obs.station,
+                        voltage_kv=obs.voltage_kv,
+                        turn_index=obs.turn_index,
+                        basis=obs.basis,
+                        active=False,
+                    )
+                else:
+                    previous = ledger[obs.station]
+                    merged_voltage = obs.voltage_kv if obs.voltage_kv is not None else previous.voltage_kv
+                    merged_basis = obs.basis if obs.voltage_kv is not None else previous.basis
+                    ledger[obs.station] = StationVoltageBinding(
+                        station=obs.station,
+                        voltage_kv=merged_voltage,
+                        turn_index=obs.turn_index,
+                        basis=merged_basis,
+                        active=False,
+                    )
 
         latest_norm = last_map.normalized_text
         coref_links: list[CorefResolution] = []
@@ -267,38 +427,119 @@ class DispatchTurnResolver:
                         warnings.append(f"UNRESOLVED_PRONOUN:{pronoun}")
                     start_pos = idx + len(pronoun)
 
-        substations: list[str] = []
-        voltages: list[int] = []
         equipment: list[str] = []
-
         for sp in latest_spans:
-            if sp.entity_type == "substation" and sp.canonical_value not in substations:
-                substations.append(sp.canonical_value)
-            elif sp.entity_type == "voltage_kv":
-                kv = int(sp.canonical_value.replace("kV", ""))
-                if kv not in voltages:
-                    voltages.append(kv)
-            elif sp.entity_type in {"bus", "transformer", "line", "equipment"}:
+            if sp.entity_type in {"bus", "transformer", "line", "equipment"}:
                 if sp.canonical_value not in equipment:
                     equipment.append(sp.canonical_value)
-
         for link in coref_links:
-            if link.resolved_entity_type == "substation" and link.resolved_value not in substations:
-                substations.append(link.resolved_value)
-            elif link.resolved_entity_type in {"bus", "transformer", "line"}:
+            if link.resolved_entity_type in {"bus", "transformer", "line"}:
                 if link.resolved_value not in equipment:
                     equipment.append(link.resolved_value)
 
-        if not substations and "substation" in latest_entity_by_type:
-            substations.append(latest_entity_by_type["substation"][0])
-        if not voltages and latest_voltage_kv is not None:
-            voltages.append(latest_voltage_kv[0])
+        # ---- Current-focus station resolution (switch-aware) -------------------
+        # Sources in priority order:
+        #   1. stations explicitly named in the latest turn (covers a fresh switch and
+        #      a same-turn multi-station inquiry, each with its own voltage pairing);
+        #   2. station pronouns in the latest turn resolved to prior antecedents;
+        #   3. elliptical follow-ups ("该线路…") inherit the most recent prior station.
+        active_station_names: list[str] = []
+        active_source: dict[str, str] = {}
+
+        def _activate(station: str, source: str) -> None:
+            if station and station not in active_station_names:
+                active_station_names.append(station)
+                active_source[station] = source
+
+        for obs in observations_by_turn.get(latest_position, ()):
+            _activate(obs.station, obs.basis)
+
+        for link in coref_links:
+            if link.resolved_entity_type == "substation":
+                _activate(link.resolved_value, "coref_antecedent")
+
+        # Elliptical multi-station enumerations without the full station suffix
+        # (e.g. "梅里和车坊这两个站分别操作") re-activate every ledger station whose
+        # place-name core literally occurs in the latest utterance. Each such station
+        # then inherits its own ledger voltage, keeping the multi-station pairs separate.
+        for station in station_order:
+            core = _station_core_name(station)
+            if len(core) >= 2 and core in latest_norm:
+                _activate(station, "latest_short_mention")
+
+        if not active_station_names:
+            prior_observations = [
+                obs
+                for position, obs_tuple in observations_by_turn.items()
+                if position < latest_position
+                for obs in obs_tuple
+            ]
+            if prior_observations:
+                latest_prior = max(prior_observations, key=lambda obs: (obs.turn_index, obs.position))
+                _activate(latest_prior.station, "context_carry")
+
+        def _resolve_active_voltage(station: str, source: str) -> tuple[int | None, str]:
+            # Prefer an explicit same-turn voltage pairing for this exact station.
+            for obs in observations_by_turn.get(latest_position, ()):
+                if obs.station == station and obs.voltage_kv is not None:
+                    return obs.voltage_kv, obs.basis
+            # Then the station's own ledger (never another station's latest voltage).
+            row = ledger.get(station)
+            if row is not None and row.voltage_kv is not None:
+                basis = "coref_antecedent" if source == "coref_antecedent" else "station_history"
+                return row.voltage_kv, basis
+            return None, source
+
+        active_bindings: list[StationVoltageBinding] = []
+        voltages: list[int] = []
+        for station in active_station_names:
+            voltage_kv, basis = _resolve_active_voltage(station, active_source[station])
+            active_bindings.append(
+                StationVoltageBinding(
+                    station=station,
+                    voltage_kv=voltage_kv,
+                    turn_index=latest_turn.turn_index,
+                    basis=basis,
+                    active=True,
+                )
+            )
+            if voltage_kv is not None and voltage_kv not in voltages:
+                voltages.append(voltage_kv)
+
+        # Surface released historical station voltages as explicit context warnings so
+        # downstream/audit consumers can prove the stale voltage was recomputed away.
+        active_name_set = set(active_station_names)
+        if active_bindings:
+            for station in station_order:
+                row = ledger[station]
+                if station not in active_name_set and row.voltage_kv is not None:
+                    warnings.append(
+                        f"STALE_STATION_VOLTAGE_RELEASED:{station}:{row.voltage_kv}kV"
+                    )
+            if len(active_bindings) > 1:
+                warnings.append("MULTI_STATION_VOLTAGE_BINDINGS_PRESERVED")
+
+        ledger_rows = tuple(
+            StationVoltageBinding(
+                station=name,
+                voltage_kv=ledger[name].voltage_kv,
+                turn_index=ledger[name].turn_index,
+                basis=ledger[name].basis,
+                active=name in active_name_set,
+            )
+            for name in station_order
+        )
+
+        # The legacy flat fields are derived from the switch-aware active bindings so
+        # existing M4/API consumers keep working without cross-station voltage leakage.
+        substations = tuple(active_station_names)
 
         rewritten_parts: list[str] = []
-        if substations:
-            rewritten_parts.append(" ".join(substations))
-        if voltages:
-            rewritten_parts.append(" ".join(f"{kv}kV" for kv in voltages))
+        for binding in active_bindings:
+            if binding.voltage_kv is not None:
+                rewritten_parts.append(f"{binding.station} {binding.voltage_kv}kV")
+            else:
+                rewritten_parts.append(binding.station)
         if equipment:
             rewritten_parts.append(" ".join(equipment))
 
@@ -321,7 +562,7 @@ class DispatchTurnResolver:
             raw_latest_turn=latest_turn.raw_text,
             normalized_latest_turn=latest_norm,
             rewritten_query=rewritten_query,
-            substations=tuple(substations),
+            substations=substations,
             voltage_levels_kv=tuple(voltages),
             equipment_mentions=tuple(equipment),
             entity_spans=tuple(all_spans),
@@ -329,4 +570,6 @@ class DispatchTurnResolver:
             switching_tokens=tokens,
             is_empty_intent=is_empty_intent,
             warnings=tuple(warnings),
+            station_voltage_bindings=tuple(active_bindings),
+            station_ledger=ledger_rows,
         )

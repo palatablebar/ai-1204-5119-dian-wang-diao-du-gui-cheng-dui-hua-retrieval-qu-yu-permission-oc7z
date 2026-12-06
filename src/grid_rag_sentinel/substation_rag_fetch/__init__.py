@@ -6,10 +6,30 @@ from .contracts import (
     RetrievalResult,
 )
 from .service import SubstationRagFetchService
+from .station_context import (
+    CONTEXT_EXACT_STATION_VOLTAGE,
+    CONTEXT_OTHER_STATION,
+    CONTEXT_UMBRELLA_GOVERNANCE,
+    CONTEXT_UNCONSTRAINED,
+    CONTEXT_VOLTAGE_MISMATCH,
+    StationContext,
+    build_station_context,
+    is_station_agnostic,
+    station_name_matches,
+)
 
 __all__ = [
+    "CONTEXT_EXACT_STATION_VOLTAGE",
+    "CONTEXT_OTHER_STATION",
+    "CONTEXT_UMBRELLA_GOVERNANCE",
+    "CONTEXT_UNCONSTRAINED",
+    "CONTEXT_VOLTAGE_MISMATCH",
+    "RetrievedClauseHit",
     "RetrievalCacheStats",
     "RetrievalResult",
-    "RetrievedClauseHit",
+    "StationContext",
     "SubstationRagFetchService",
+    "build_station_context",
+    "is_station_agnostic",
+    "station_name_matches",
 ]

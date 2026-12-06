@@ -22,6 +22,7 @@ from grid_rag_sentinel.protocol_chain_store.contracts import (
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 NORMAL_SAMPLE_PATH = PROJECT_ROOT / "sample_data" / "grid_protocols_normal.json"
 DEGRADED_SAMPLE_PATH = PROJECT_ROOT / "sample_data" / "grid_dispatch_degraded.json"
+GUARD_SAMPLE_PATH = PROJECT_ROOT / "sample_data" / "grid_station_voltage_guard.json"
 
 
 def _build_service(
@@ -158,6 +159,148 @@ def run_degraded_scenario(
         return _execute(Path(tmp_dir) / "degraded_wal.db")
 
 
+def _evaluate_guard_expectations(scenario: dict[str, Any], report: Any) -> list[dict[str, Any]]:
+    """Evaluate one guard scenario's declared invariants against a live pipeline report."""
+    expect = scenario.get("expect") or {}
+    checks: list[dict[str, Any]] = []
+
+    def _check(name: str, passed: bool, detail: str = "") -> None:
+        checks.append({"name": name, "passed": bool(passed), "detail": detail})
+
+    decision = report.audit_record.decision_status
+    if "decision" in expect:
+        _check("decision", decision == expect["decision"], f"expected={expect['decision']} actual={decision}")
+
+    parsed_map = dict(report.parsed_query.get("station_voltage_map") or {})
+    for expected_binding in expect.get("active_bindings", ()) or ():
+        station = str(expected_binding.get("station") or "")
+        voltage = expected_binding.get("voltage_kv")
+        actual = parsed_map.get(station)
+        if voltage in (None, 0):
+            passed = station in parsed_map
+        else:
+            passed = actual == int(voltage)
+        _check(
+            f"active_binding:{station}={voltage}kV",
+            passed,
+            f"station_voltage_map={parsed_map}",
+        )
+
+    for released in expect.get("not_in_active_map", ()) or ():
+        station, _, voltage_text = str(released).partition(":")
+        expected_voltage = int(voltage_text.replace("kV", "")) if voltage_text else None
+        actual = parsed_map.get(station)
+        passed = actual != expected_voltage
+        _check(f"stale_binding_released:{released}", passed, f"station_voltage_map={parsed_map}")
+
+    hits = report.retrieval_summary.get("hits", [])
+    if expect.get("top_hit_clause"):
+        top_clause = hits[0]["clause_id"] if hits else None
+        _check(
+            "top_hit_clause",
+            top_clause == expect["top_hit_clause"],
+            f"expected={expect['top_hit_clause']} actual={top_clause}",
+        )
+
+    cited = list(report.audit_record.cited_clause_ids)
+    if expect.get("top_cited_clause"):
+        top_cited = cited[0] if cited else None
+        _check(
+            "top_cited_clause",
+            top_cited == expect["top_cited_clause"],
+            f"expected={expect['top_cited_clause']} actual={top_cited}",
+        )
+
+    for clause_id in expect.get("must_cite", ()) or ():
+        _check(f"must_cite:{clause_id}", clause_id in cited, f"cited={cited}")
+    for clause_id in expect.get("must_not_cite", ()) or ():
+        _check(f"must_not_cite:{clause_id}", clause_id not in cited, f"cited={cited}")
+
+    prefix = expect.get("hit_order_prefix", ()) or ()
+    if prefix:
+        actual_prefix = [hit["clause_id"] for hit in hits[: len(prefix)]]
+        _check("hit_order_prefix", actual_prefix == list(prefix), f"actual_prefix={actual_prefix}")
+
+    answer_text = report.grounded_answer.get("answer_text", "") or ""
+    for fragment in expect.get("answer_contains", ()) or ():
+        _check(f"answer_contains:{fragment}", fragment in answer_text, "fragment missing from answer")
+
+    return checks
+
+
+def run_station_voltage_guard_scenario(
+    db_path: Path | None = None,
+    config_path: str | None = None,
+    dataset_path: Path | None = None,
+) -> dict[str, Any]:
+    """Run the station-switch / per-station-voltage / umbrella-recall guard scenarios.
+
+    Uses the same M1->M7 compliance entry as the HTTP ``/api/compliance/query`` route
+    and the ``query`` CLI subcommand; it only adds expectation evaluation for delivery
+    verification. ``dataset_path`` must contain both ``protocol_revisions`` and
+    ``guard_scenarios``; defaults to the shipped guard fixture.
+    """
+    seed_path = Path(dataset_path) if dataset_path is not None else GUARD_SAMPLE_PATH
+    guard_payload = json.loads(seed_path.read_text(encoding="utf-8"))
+
+    def _execute(active_db: Path) -> dict[str, Any]:
+        service = _build_service(active_db, config_path=config_path, seed_path=seed_path)
+        scenario_results: list[dict[str, Any]] = []
+        all_passed = True
+        for scenario in guard_payload.get("guard_scenarios", ()):
+            req = CompliancePipelineRequest.from_dict(scenario)
+            report = service.execute_compliance_query(req)
+            checks = _evaluate_guard_expectations(scenario, report)
+            scenario_passed = all(check["passed"] for check in checks)
+            all_passed = all_passed and scenario_passed
+            scenario_results.append(
+                {
+                    "case_id": scenario.get("case_id"),
+                    "session_id": scenario.get("session_id"),
+                    "description": scenario.get("description"),
+                    "passed": scenario_passed,
+                    "decision_status": report.audit_record.decision_status,
+                    "refusal_reason": report.audit_record.refusal_reason,
+                    "station_voltage_map": report.parsed_query.get("station_voltage_map", {}),
+                    "station_ledger": report.parsed_query.get("station_ledger", []),
+                    "top_hits": [
+                        {
+                            "clause_id": hit["clause_id"],
+                            "substation": hit["substation"],
+                            "voltage_kv": hit["voltage_kv"],
+                            "context_status": hit["context_status"],
+                        }
+                        for hit in report.retrieval_summary.get("hits", [])
+                    ],
+                    "suppressed_hits": [
+                        {
+                            "clause_id": hit["clause_id"],
+                            "substation": hit["substation"],
+                            "voltage_kv": hit["voltage_kv"],
+                            "context_status": hit["context_status"],
+                        }
+                        for hit in report.retrieval_summary.get("suppressed_hits", [])
+                    ],
+                    "cited_clause_ids": list(report.audit_record.cited_clause_ids),
+                    "checks": checks,
+                }
+            )
+        cache_stats = service.rag_fetch.get_cache_stats().to_dict()
+        return {
+            "mode": "station_voltage_guard",
+            "dataset_id": guard_payload.get("dataset_id"),
+            "all_checks_passed": all_passed,
+            "scenario_count": len(scenario_results),
+            "scenarios": scenario_results,
+            "cache_stats": cache_stats,
+        }
+
+    if db_path is not None:
+        return _execute(db_path)
+    with tempfile.TemporaryDirectory(prefix="grid_rag_guard_") as tmp_dir:
+        return _execute(Path(tmp_dir) / "guard_wal.db")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="grid-rag-sentinel",
@@ -169,6 +312,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     subparsers.add_parser("demo", help="Run normal multi-turn dispatch and revocation propagation demo.")
     subparsers.add_parser("degraded", help="Run degraded, cross-region, revoked, and conflict scenarios.")
+    guard_parser = subparsers.add_parser(
+        "guard",
+        help="Verify station-switch voltage rebinding, per-station voltage retention, and umbrella recall.",
+    )
+    guard_parser.add_argument("--seed", default=str(GUARD_SAMPLE_PATH), help="Guard scenario dataset JSON.")
 
     q_parser = subparsers.add_parser("query", help="Execute a compliance-verified multi-turn query.")
     q_parser.add_argument("--session-id", default="CLI-SESSION-01")
@@ -207,6 +355,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         output = run_degraded_scenario(db_path=db_path, config_path=args.config)
         print(json.dumps(output, ensure_ascii=False, indent=2))
         return 0
+
+    if args.command == "guard":
+        seed_path = Path(args.seed) if args.seed else GUARD_SAMPLE_PATH
+        output = run_station_voltage_guard_scenario(
+            db_path=db_path,
+            config_path=args.config,
+            dataset_path=seed_path if seed_path.is_file() else GUARD_SAMPLE_PATH,
+        )
+        print(json.dumps(output, ensure_ascii=False, indent=2))
+        return 0 if output["all_checks_passed"] else 1
 
     if args.command == "query":
         seed = Path(args.seed) if args.seed else None

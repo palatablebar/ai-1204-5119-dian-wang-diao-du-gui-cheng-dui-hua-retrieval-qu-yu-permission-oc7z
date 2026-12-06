@@ -90,6 +90,31 @@ class CorefResolution:
 
 
 @dataclass(frozen=True)
+class StationVoltageBinding:
+    """One substation ↔ operating-voltage correspondence resolved from the dialogue.
+
+    A binding is the atomic unit of station-voltage context: a station always carries
+    its own voltage, so multi-station inquiries never collapse into a flat voltage list
+    that can attach one station's voltage to another station during retrieval.
+    """
+
+    station: str
+    voltage_kv: int | None
+    turn_index: int
+    basis: str
+    active: bool = True
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "station": self.station,
+            "voltage_kv": self.voltage_kv,
+            "turn_index": self.turn_index,
+            "basis": self.basis,
+            "active": self.active,
+        }
+
+
+@dataclass(frozen=True)
 class ParseTurnRequest:
     """Input payload for resolving a dispatcher conversation history."""
 
@@ -122,6 +147,21 @@ class ResolvedDispatchQuery:
     switching_tokens: tuple[str, ...]
     is_empty_intent: bool
     warnings: tuple[str, ...] = field(default_factory=tuple)
+    # Active station↔voltage bindings for the current inquiry focus (one per active
+    # station; a current multi-station question yields several independent bindings).
+    station_voltage_bindings: tuple[StationVoltageBinding, ...] = field(default_factory=tuple)
+    # Full per-station ledger retained across every historical turn. Rows for stations
+    # left behind by a switch are preserved here with active=False so the old station
+    # voltage is never silently carried into the current retrieval context.
+    station_ledger: tuple[StationVoltageBinding, ...] = field(default_factory=tuple)
+
+    def active_station_voltage_map(self) -> dict[str, int]:
+        """Return ``{canonical_station: operating_voltage_kv}`` for known active bindings."""
+        return {
+            binding.station: int(binding.voltage_kv)
+            for binding in self.station_voltage_bindings
+            if binding.active and binding.voltage_kv
+        }
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -138,4 +178,8 @@ class ResolvedDispatchQuery:
             "switching_tokens": list(self.switching_tokens),
             "is_empty_intent": self.is_empty_intent,
             "warnings": list(self.warnings),
+            "station_voltage_bindings": [binding.to_dict() for binding in self.station_voltage_bindings],
+            "station_ledger": [binding.to_dict() for binding in self.station_ledger],
+            "station_voltage_map": self.active_station_voltage_map(),
+            "active_stations": [binding.station for binding in self.station_voltage_bindings],
         }

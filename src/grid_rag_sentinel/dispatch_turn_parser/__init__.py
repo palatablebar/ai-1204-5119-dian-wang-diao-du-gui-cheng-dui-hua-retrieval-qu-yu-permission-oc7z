@@ -7,6 +7,7 @@ from .contracts import (
     NormalizedTextMap,
     ParseTurnRequest,
     ResolvedDispatchQuery,
+    StationVoltageBinding,
 )
 from .service import DispatchTurnParserService
 
@@ -18,4 +19,5 @@ __all__ = [
     "NormalizedTextMap",
     "ParseTurnRequest",
     "ResolvedDispatchQuery",
+    "StationVoltageBinding",
 ]

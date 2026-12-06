@@ -20,6 +20,8 @@ class RetrievedClauseHit:
     rrf_score: float
     calibrated_weight: float
     matched_terms: tuple[str, ...]
+    context_status: str = "STATION_VOLTAGE_MATCH"
+    context_tier: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -39,6 +41,8 @@ class RetrievedClauseHit:
             "rrf_score": round(self.rrf_score, 6),
             "calibrated_weight": round(self.calibrated_weight, 6),
             "matched_terms": list(self.matched_terms),
+            "context_status": self.context_status,
+            "context_tier": self.context_tier,
         }
 
 
@@ -76,6 +80,9 @@ class RetrievalResult:
     cache_hit: bool
     hits: tuple[RetrievedClauseHit, ...]
     diagnostics: dict[str, Any]
+    # Candidates removed from ``hits`` by the station/voltage guard (e.g. same-station
+    # voltage contradiction under policy="block"). Retained for audit/observability.
+    suppressed_hits: tuple[RetrievedClauseHit, ...] = ()
 
     @property
     def has_hits(self) -> bool:
@@ -91,5 +98,7 @@ class RetrievalResult:
             "cache_hit": self.cache_hit,
             "hit_count": len(self.hits),
             "hits": [hit.to_dict() for hit in self.hits],
+            "suppressed_hit_count": len(self.suppressed_hits),
+            "suppressed_hits": [hit.to_dict() for hit in self.suppressed_hits],
             "diagnostics": dict(self.diagnostics),
         }

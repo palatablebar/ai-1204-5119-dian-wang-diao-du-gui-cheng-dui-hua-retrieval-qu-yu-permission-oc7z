@@ -1,0 +1,256 @@
+{
+  "dataset_id": "grid_station_voltage_guard_2026q4",
+  "description": "站-压对应、换站电压失效重算、多站站压分别保留与无站名网省统领规程召回守卫的专项样例。",
+  "operation_at": "2026-10-15T09:30:00+08:00",
+  "acl_rules": [
+    {
+      "rule_id": "ACL-NAT-01",
+      "region_code": "CN",
+      "min_tier": "NATIONAL",
+      "allowed_prefixes": ["CN"],
+      "denied_regions": [],
+      "restricted_tags": ["blackstart", "inter_regional_tie"],
+      "version": 1
+    },
+    {
+      "rule_id": "ACL-EC-01",
+      "region_code": "CN-EC",
+      "min_tier": "REGIONAL",
+      "allowed_prefixes": ["CN-EC"],
+      "denied_regions": ["CN-NC"],
+      "restricted_tags": ["500kv_loop_close"],
+      "version": 1
+    },
+    {
+      "rule_id": "ACL-EC-JS-01",
+      "region_code": "CN-EC-JS",
+      "min_tier": "PROVINCIAL",
+      "allowed_prefixes": ["CN-EC-JS"],
+      "denied_regions": ["CN-EC-ZJ", "CN-NC"],
+      "restricted_tags": ["220kv_bus_transfer"],
+      "version": 1
+    },
+    {
+      "rule_id": "ACL-EC-JS-SZ-01",
+      "region_code": "CN-EC-JS-SZ",
+      "min_tier": "PREFECTURAL",
+      "allowed_prefixes": ["CN-EC-JS-SZ"],
+      "denied_regions": ["CN-EC-ZJ", "CN-NC"],
+      "restricted_tags": ["110kv_feeder_switch"],
+      "version": 1
+    }
+  ],
+  "protocol_revisions": [
+    {
+      "clause_id": "GD-GUARD-JS-GOV-01",
+      "clause_family_id": "FAM-JS-GOVERNING-GENERAL",
+      "revision_id": "REV-2026-GOV",
+      "protocol_code": "苏电调规〔2026〕21号（电网调度操作统领规程）",
+      "title": "江苏电网变电站倒闸操作通用统领规程（网省统领·无具体站名）",
+      "region_code": "CN-EC-JS",
+      "clearance_tier": "PROVINCIAL",
+      "substation": "",
+      "voltage_kv": 0,
+      "equipment_tags": ["倒闸操作", "保护压板", "二次空开", "接地刀闸", "双人验电", "电子操作票"],
+      "effective_from": "2026-01-01T00:00:00+08:00",
+      "effective_to": null,
+      "status": "ACTIVE",
+      "revoked_at": null,
+      "superseded_by": null,
+      "raw_text": "江苏电网各电压等级变电站倒闸操作均应执行本统领规程：母线由冷备用转检修合接地刀闸前，必须退出母差保护互联压板并断开电压互感器二次空开，经双人验电确认无电压后方可合上接地刀闸，并同步记录省调电子操作票编号；任何电压等级均不得擅自简化上述步骤。"
+    },
+    {
+      "clause_id": "GD-GUARD-EC-GOV-01",
+      "clause_family_id": "FAM-EC-GOVERNING-MULTISTATION",
+      "revision_id": "REV-2026-GOV",
+      "protocol_code": "华东网调规〔2026〕22号（跨站倒闸统领规程）",
+      "title": "华东电网网省统领跨变电站倒闸操作通用要求（无具体站名）",
+      "region_code": "CN-EC",
+      "clearance_tier": "REGIONAL",
+      "substation": "华东电网",
+      "voltage_kv": 0,
+      "equipment_tags": ["跨站倒闸", "多站协同", "站压对应", "同期装置", "相角差"],
+      "effective_from": "2026-01-01T00:00:00+08:00",
+      "effective_to": null,
+      "status": "ACTIVE",
+      "revoked_at": null,
+      "superseded_by": null,
+      "raw_text": "华东电网各变电站跨站倒闸与多站协同操作由网调统一统领：涉及多个变电站时应逐站核对站名与操作电压等级，站压对应分别建票、分别校验，严禁将甲站电压等级带入乙站检索与操作；合环并列前须投入全自动准同期装置并核对频差不大于0.1Hz、相角差小于15度。"
+    },
+    {
+      "clause_id": "GD-GUARD-MEILI-500-01",
+      "clause_family_id": "FAM-GUARD-MEILI-500-BUS",
+      "revision_id": "REV-2026-01",
+      "protocol_code": "苏电调规〔2026〕31号",
+      "title": "梅里500kV变电站Ⅰ母冷备用转检修倒闸规程（现行500kV）",
+      "region_code": "CN-EC-JS",
+      "clearance_tier": "PROVINCIAL",
+      "substation": "梅里变电站",
+      "voltage_kv": 500,
+      "equipment_tags": ["500kVⅠ母", "母差保护", "电压互感器", "接地刀闸", "互联压板"],
+      "effective_from": "2026-06-01T00:00:00+08:00",
+      "effective_to": null,
+      "status": "ACTIVE",
+      "revoked_at": null,
+      "superseded_by": null,
+      "raw_text": "梅里500kV变电站Ⅰ母由冷备用转检修前，必须先退出母差保护互联压板并断开Ⅰ母电压互感器二次空开，经双人验电确认无电压后方可合上Ⅰ母接地刀闸，并同步记录省调电子操作票编号。"
+    },
+    {
+      "clause_id": "GD-GUARD-MEILI-220-01",
+      "clause_family_id": "FAM-GUARD-MEILI-220-BUS",
+      "revision_id": "REV-2026-01",
+      "protocol_code": "苏电调规〔2026〕32号",
+      "title": "梅里220kV变电站Ⅰ母冷备用转检修倒闸规程（同站异压诱饵·220kV侧）",
+      "region_code": "CN-EC-JS",
+      "clearance_tier": "PROVINCIAL",
+      "substation": "梅里变电站",
+      "voltage_kv": 220,
+      "equipment_tags": ["220kVⅠ母", "母差保护", "电压互感器", "接地刀闸", "互联压板"],
+      "effective_from": "2026-01-01T00:00:00+08:00",
+      "effective_to": null,
+      "status": "ACTIVE",
+      "revoked_at": null,
+      "superseded_by": null,
+      "raw_text": "梅里220kV变电站Ⅰ母由冷备用转检修合接地刀闸前，同样必须退出母差保护互联压板并断开Ⅰ母电压互感器二次空开，经双人验电后合上Ⅰ母接地刀闸；220kV侧操作参数与验电绝缘要求不得套用本站500kV规程。"
+    },
+    {
+      "clause_id": "GD-GUARD-CHEFANG-220-01",
+      "clause_family_id": "FAM-GUARD-CHEFANG-220-LINE",
+      "revision_id": "REV-2026-01",
+      "protocol_code": "苏苏地调规〔2026〕41号",
+      "title": "车坊220kV变电站车梅2431线合环倒负荷操作规定",
+      "region_code": "CN-EC-JS-SZ",
+      "clearance_tier": "PREFECTURAL",
+      "substation": "车坊变电站",
+      "voltage_kv": 220,
+      "equipment_tags": ["车梅2431线", "同期合环", "相角差", "电压差", "断面潮流"],
+      "effective_from": "2026-01-15T00:00:00+08:00",
+      "effective_to": null,
+      "status": "ACTIVE",
+      "revoked_at": null,
+      "superseded_by": null,
+      "raw_text": "车坊220kV变电站执行车梅2431线合环倒负荷前，须校核两侧电压差不超过额定值5%且相角差小于15度，合环后立即监视断面潮流，超过限额须在3分钟内解环。"
+    },
+    {
+      "clause_id": "GD-GUARD-CHEFANG-110-01",
+      "clause_family_id": "FAM-GUARD-CHEFANG-110-FEEDER",
+      "revision_id": "REV-2026-01",
+      "protocol_code": "苏苏地调规〔2026〕42号",
+      "title": "车坊110kV变电站车梅线断路器倒闸操作规定（同站异压诱饵·110kV侧）",
+      "region_code": "CN-EC-JS-SZ",
+      "clearance_tier": "PREFECTURAL",
+      "substation": "车坊变电站",
+      "voltage_kv": 110,
+      "equipment_tags": ["110kV", "车梅线", "断路器", "保护定值"],
+      "effective_from": "2026-01-01T00:00:00+08:00",
+      "effective_to": null,
+      "status": "ACTIVE",
+      "revoked_at": null,
+      "superseded_by": null,
+      "raw_text": "车坊110kV变电站车梅线断路器由运行转检修时，应核对110kV侧保护定值区无误并确认断路器在分位，严禁带负荷拉合隔离开关，操作后向地调口头回报。"
+    }
+  ],
+  "guard_scenarios": [
+    {
+      "session_id": "GUARD-SWITCH-01",
+      "case_id": "GUARD-SWITCH-STALE-VOLTAGE",
+      "description": "梅里500kV起问，换站到车坊220kV后追问该线路；旧站500kV电压不得带入当前检索，当前焦点为车坊220。",
+      "dispatcher_id": "OP-JS-042",
+      "dispatcher_region": "CN-EC-JS",
+      "dispatcher_tier": "PROVINCIAL",
+      "operation_at": "2026-10-15T09:30:00+08:00",
+      "turns": [
+        "梅里500kV变电站Ⅰ母冷备用转检修，需要先了解保护压板和二次空开的操作要求。",
+        "现在切换到车坊220kV变电站，车梅2431线准备合环倒负荷。",
+        "该线路合环倒负荷时对电压差和相角差有哪些限额要求？"
+      ],
+      "expect": {
+        "decision": "ANSWERED_GROUNDED",
+        "active_bindings": [{"station": "车坊变电站", "voltage_kv": 220}],
+        "not_in_active_map": ["梅里变电站:500"],
+        "top_hit_clause": "GD-GUARD-CHEFANG-220-01",
+        "must_cite": ["GD-GUARD-CHEFANG-220-01"],
+        "must_not_cite": ["GD-GUARD-MEILI-500-01", "GD-GUARD-MEILI-220-01"],
+        "answer_contains": ["电压差", "相角差"]
+      }
+    },
+    {
+      "session_id": "GUARD-VMISMATCH-02",
+      "case_id": "GUARD-SAME-STATION-VOLTAGE-MISMATCH",
+      "description": "问梅里500kV压板空开；同站梅里220kV近似措辞诱饵必须被拦下/压低且不排头，无站名省调统领规程必须召回并可引用。",
+      "dispatcher_id": "OP-JS-042",
+      "dispatcher_region": "CN-EC-JS",
+      "dispatcher_tier": "PROVINCIAL",
+      "operation_at": "2026-10-15T09:30:00+08:00",
+      "turns": [
+        "梅里500kV变电站Ⅰ母冷备用转检修合接地刀闸前，需要退出哪些保护压板、断开哪些电压互感器二次空开？"
+      ],
+      "expect": {
+        "decision": "ANSWERED_GROUNDED",
+        "active_bindings": [{"station": "梅里变电站", "voltage_kv": 500}],
+        "top_hit_clause": "GD-GUARD-MEILI-500-01",
+        "must_cite": ["GD-GUARD-MEILI-500-01", "GD-GUARD-JS-GOV-01"],
+        "must_not_cite": ["GD-GUARD-MEILI-220-01"],
+        "hit_order_prefix": ["GD-GUARD-MEILI-500-01"]
+      }
+    },
+    {
+      "session_id": "GUARD-MULTI-03",
+      "case_id": "GUARD-MULTI-STATION-BINDINGS",
+      "description": "当次单轮多站问询：梅里500与车坊220站压对应分别保留，两条站级规程都应被召回引用，不得串压。",
+      "dispatcher_id": "OP-JS-042",
+      "dispatcher_region": "CN-EC-JS",
+      "dispatcher_tier": "PROVINCIAL",
+      "operation_at": "2026-10-15T09:30:00+08:00",
+      "turns": [
+        "梅里500kV变电站和车坊220kV变电站分别倒闸：梅里500kV变电站合接地刀闸前的压板和二次空开要求，以及车坊220kV变电站车梅2431线合环的电压差相角差限额分别是什么？"
+      ],
+      "expect": {
+        "decision": "ANSWERED_GROUNDED",
+        "active_bindings": [
+          {"station": "梅里变电站", "voltage_kv": 500},
+          {"station": "车坊变电站", "voltage_kv": 220}
+        ],
+        "must_cite": ["GD-GUARD-MEILI-500-01", "GD-GUARD-CHEFANG-220-01"],
+        "must_not_cite": ["GD-GUARD-MEILI-220-01", "GD-GUARD-CHEFANG-110-01"]
+      }
+    },
+    {
+      "session_id": "GUARD-UMBRELLA-04",
+      "case_id": "GUARD-UMBRELLA-NO-STATION-QUERY",
+      "description": "问询本身无具体站名，省调无站名统领规程必须作为主依据召回，不得因无站名被错杀。",
+      "dispatcher_id": "OP-JS-042",
+      "dispatcher_region": "CN-EC-JS",
+      "dispatcher_tier": "PROVINCIAL",
+      "operation_at": "2026-10-15T09:30:00+08:00",
+      "turns": [
+        "倒闸操作合接地刀闸前，保护压板和电压互感器二次空开有什么统领性要求？"
+      ],
+      "expect": {
+        "decision": "ANSWERED_GROUNDED",
+        "active_bindings": [],
+        "top_hit_clause": "GD-GUARD-JS-GOV-01",
+        "top_cited_clause": "GD-GUARD-JS-GOV-01",
+        "must_cite": ["GD-GUARD-JS-GOV-01"]
+      }
+    },
+    {
+      "session_id": "GUARD-REGIONAL-05",
+      "case_id": "GUARD-REGIONAL-UMBRELLA-CROSS-STATION",
+      "description": "华东网调调度员多站切换问询，网调无站名跨站统领规程可见且应召回；省地站级异压条款不得串压排头。",
+      "dispatcher_id": "OP-EC-007",
+      "dispatcher_region": "CN-EC",
+      "dispatcher_tier": "REGIONAL",
+      "operation_at": "2026-10-15T09:30:00+08:00",
+      "turns": [
+        "先问梅里500kV变电站Ⅰ母转检修的压板空开要求，再切换到车坊220kV变电站车梅2431线合环相角差限额。",
+        "跨站倒闸时网省统领规程对逐站核对站名和电压等级、站压分别建票有什么要求？"
+      ],
+      "expect": {
+        "decision": "ANSWERED_GROUNDED",
+        "must_cite": ["GD-GUARD-EC-GOV-01", "GD-GUARD-CHEFANG-220-01"],
+        "must_not_cite": ["GD-GUARD-MEILI-220-01", "GD-GUARD-CHEFANG-110-01"]
+      }
+    }
+  ]
+}

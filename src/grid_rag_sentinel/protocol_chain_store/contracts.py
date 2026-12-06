@@ -83,6 +83,11 @@ class ProtocolRevision:
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any]) -> "ProtocolRevision":
+        raw_voltage = payload.get("voltage_kv", 0)
+        if raw_voltage is None or str(raw_voltage).strip() == "":
+            voltage_kv = 0  # 0 = voltage-agnostic / jurisdiction-wide umbrella clause
+        else:
+            voltage_kv = int(raw_voltage)
         return cls(
             clause_id=str(payload["clause_id"]).strip(),
             clause_family_id=str(payload["clause_family_id"]).strip(),
@@ -91,8 +96,8 @@ class ProtocolRevision:
             title=str(payload["title"]).strip(),
             region_code=str(payload["region_code"]).strip().upper(),
             clearance_tier=str(payload["clearance_tier"]).strip().upper(),
-            substation=str(payload["substation"]).strip(),
-            voltage_kv=int(payload["voltage_kv"]),
+            substation=str(payload.get("substation", "") or "").strip(),
+            voltage_kv=voltage_kv,
             equipment_tags=tuple(str(tag).strip() for tag in payload.get("equipment_tags", ())),
             effective_from=str(payload["effective_from"]).strip(),
             effective_to=str(payload["effective_to"]).strip() if payload.get("effective_to") else None,

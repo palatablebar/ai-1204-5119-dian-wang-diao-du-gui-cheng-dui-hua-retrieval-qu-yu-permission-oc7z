@@ -32,9 +32,15 @@ class SubstationRagFetchService:
             top_k=int(cfg.get("top_k", 5)),
             min_fused_score=float(cfg.get("min_fused_score", 0.005)),
             temperature=float(cfg.get("temperature", 1.0)),
+            voltage_mismatch_policy=str(cfg.get("voltage_mismatch_policy", "block")),
+            voltage_mismatch_lexical_penalty=float(cfg.get("voltage_mismatch_lexical_penalty", 0.15)),
+            voltage_mismatch_semantic_penalty=float(cfg.get("voltage_mismatch_semantic_penalty", 0.30)),
+            cross_station_lexical_penalty=float(cfg.get("cross_station_lexical_penalty", 0.15)),
+            cross_station_semantic_penalty=float(cfg.get("cross_station_semantic_penalty", 0.25)),
+            context_rerank=bool(cfg.get("context_rerank", True)),
         )
         self._cache_capacity = max(16, int(cfg.get("cache_capacity", 256)))
-        self._cache: OrderedDict[tuple[int, str, str, str, int], RetrievalResult] = OrderedDict()
+        self._cache: OrderedDict[tuple[Any, ...], RetrievalResult] = OrderedDict()
         self._active_edition: int = -1
         self._active_config_hash: str = ""
         self._cache_hits = 0
@@ -54,6 +60,17 @@ class SubstationRagFetchService:
             self._active_edition = edition
             self._active_config_hash = config_hash
 
+    @staticmethod
+    def _context_fingerprint(query: ResolvedDispatchQuery) -> tuple[Any, ...]:
+        """Stable hashable fingerprint of the switch-aware station/voltage context."""
+        bindings = tuple(getattr(query, "station_voltage_bindings", ()) or ())
+        if bindings:
+            return tuple(
+                (binding.station, binding.voltage_kv, bool(binding.active), binding.basis)
+                for binding in bindings
+            )
+        return (tuple(query.substations), tuple(query.voltage_levels_kv))
+
     def retrieve(
         self,
         query: ResolvedDispatchQuery,
@@ -63,12 +80,15 @@ class SubstationRagFetchService:
         """Run hybrid retrieval strictly on M2-authorized clauses with edition-keyed caching."""
         self._sync_edition_cache(pruned.edition, pruned.config_hash)
         effective_top_k = max(1, int(top_k)) if top_k is not None else self._ranker.top_k
+        context_fingerprint = self._context_fingerprint(query)
         cache_key = (
             pruned.edition,
             pruned.config_hash,
             pruned.principal.clearance_key(),
             query.rewritten_query,
             effective_top_k,
+            context_fingerprint,
+            self._ranker.voltage_mismatch_policy,
         )
         cached = self._cache.get(cache_key)
         if cached is not None:

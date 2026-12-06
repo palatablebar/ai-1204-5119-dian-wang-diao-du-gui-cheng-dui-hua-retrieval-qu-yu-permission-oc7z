@@ -14,6 +14,13 @@ from grid_rag_sentinel.protocol_chain_store.contracts import ProtocolRevision
 from grid_rag_sentinel.region_clearance_gate.contracts import PrunedCorpusResult
 
 from .contracts import RetrievedClauseHit, RetrievalResult
+from .station_context import (
+    CONTEXT_OTHER_STATION,
+    CONTEXT_TIER,
+    CONTEXT_VOLTAGE_MISMATCH,
+    StationContext,
+    build_station_context,
+)
 
 # Semantic switching concept clusters used for dense terminology vector projection.
 SWITCHING_CONCEPT_CLUSTERS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -187,6 +194,12 @@ class HybridSubstationRanker:
         top_k: int = 5,
         min_fused_score: float = 0.005,
         temperature: float = 1.0,
+        voltage_mismatch_policy: str = "block",
+        voltage_mismatch_lexical_penalty: float = 0.15,
+        voltage_mismatch_semantic_penalty: float = 0.30,
+        cross_station_lexical_penalty: float = 0.15,
+        cross_station_semantic_penalty: float = 0.25,
+        context_rerank: bool = True,
     ) -> None:
         self.bm25_k1 = max(0.1, float(bm25_k1))
         self.bm25_b = max(0.0, min(1.0, float(bm25_b)))
@@ -196,10 +209,18 @@ class HybridSubstationRanker:
         self.top_k = max(1, int(top_k))
         self.min_fused_score = max(0.0, float(min_fused_score))
         self.temperature = max(1e-4, float(temperature))
+        policy = str(voltage_mismatch_policy or "block").strip().lower()
+        self.voltage_mismatch_policy = policy if policy in {"block", "downrank", "off"} else "block"
+        self.voltage_mismatch_lexical_penalty = max(0.0, min(1.0, float(voltage_mismatch_lexical_penalty)))
+        self.voltage_mismatch_semantic_penalty = max(0.0, min(1.0, float(voltage_mismatch_semantic_penalty)))
+        self.cross_station_lexical_penalty = max(0.0, min(1.0, float(cross_station_lexical_penalty)))
+        self.cross_station_semantic_penalty = max(0.0, min(1.0, float(cross_station_semantic_penalty)))
+        self.context_rerank = bool(context_rerank)
 
     def _revision_searchable_text(self, rev: ProtocolRevision) -> str:
+        voltage_segment = f"{int(rev.voltage_kv)}kV" if int(rev.voltage_kv or 0) > 0 else ""
         tags = " ".join(rev.equipment_tags)
-        return f"{rev.substation} {rev.voltage_kv}kV {rev.title} {tags} {rev.raw_text}"
+        return f"{rev.substation} {voltage_segment} {rev.title} {tags} {rev.raw_text}".replace("  ", " ")
 
     def rank_authorized(
         self,
@@ -235,6 +256,7 @@ class HybridSubstationRanker:
 
         revs = pruned.authorized_revisions
         n_docs = len(revs)
+        station_context = build_station_context(query, revs)
         query_tokens = list(query.switching_tokens) or _tokenize_for_index(query.rewritten_query)
         query_token_set = set(query_tokens)
         query_vec = _encode_dense_vector(query.rewritten_query)
@@ -259,6 +281,7 @@ class HybridSubstationRanker:
         vector_scores: dict[tuple[str, str], float] = {}
         matched_terms_map: dict[tuple[str, str], tuple[str, ...]] = {}
         rev_by_key: dict[tuple[str, str], ProtocolRevision] = {}
+        context_class_by_key: dict[tuple[str, str], str] = {}
 
         for rev in revs:
             key = (rev.clause_id, rev.revision_id)
@@ -277,15 +300,24 @@ class HybridSubstationRanker:
                 denom = freq + self.bm25_k1 * (1.0 - self.bm25_b + self.bm25_b * (dl / avgdl))
                 bm25 += idf * ((freq * (self.bm25_k1 + 1.0)) / max(1e-9, denom))
 
-            # Explicit substation constraint signal: if dispatcher named a specific substation,
-            # cross-substation mismatch cannot produce false positive retrieval.
-            if query.substations and not any(sub in rev.substation or rev.substation in sub for sub in query.substations):
-                bm25 *= 0.15
+            # Station/voltage context policy. Umbrella clauses (no concrete station)
+            # are never penalized for the missing station name; cross-station specific
+            # clauses keep strong suppression; same-station voltage contradictions are
+            # suppressed per the configured guard policy.
+            context_class = station_context.classify(rev)
+            context_class_by_key[key] = context_class
+            voltage_guard_active = self.voltage_mismatch_policy != "off"
+            if context_class == CONTEXT_OTHER_STATION:
+                bm25 *= self.cross_station_lexical_penalty
+            elif context_class == CONTEXT_VOLTAGE_MISMATCH and voltage_guard_active:
+                bm25 *= self.voltage_mismatch_lexical_penalty
 
             doc_vec = _encode_dense_vector(self._revision_searchable_text(rev))
             vec_sim = _cosine_similarity(query_vec, doc_vec)
-            if query.substations and not any(sub in rev.substation or rev.substation in sub for sub in query.substations):
-                vec_sim *= 0.25
+            if context_class == CONTEXT_OTHER_STATION:
+                vec_sim *= self.cross_station_semantic_penalty
+            elif context_class == CONTEXT_VOLTAGE_MISMATCH and voltage_guard_active:
+                vec_sim *= self.voltage_mismatch_semantic_penalty
 
             bm25_scores[key] = sanitize_finite_score(bm25, fallback=0.0)
             vector_scores[key] = sanitize_finite_score(vec_sim, fallback=0.0)
@@ -306,7 +338,11 @@ class HybridSubstationRanker:
                 authorized_pool_size=n_docs,
                 cache_hit=False,
                 hits=(),
-                diagnostics={"reason": "No authorized clause met minimum lexical or semantic relevance."},
+                diagnostics={
+                    "reason": "No authorized clause met minimum lexical or semantic relevance.",
+                    "station_context": station_context.to_diagnostics(),
+                    "context_class_counts": dict(Counter(context_class_by_key[k] for k in rev_by_key)),
+                },
             )
 
         fused_map = fuse_scores_rrf(
@@ -318,14 +354,64 @@ class HybridSubstationRanker:
             semantic_weight=self.semantic_weight,
         )
 
-        ordered_keys = sorted(
-            relevant_keys,
-            key=lambda key: (-fused_map[key][2], key[0], key[1]),
-        )
+        def _order_key(key: tuple[str, str]) -> tuple[int, float, str, str]:
+            fused_score = fused_map[key][2]
+            if self.context_rerank and self.voltage_mismatch_policy != "off":
+                tier = CONTEXT_TIER.get(context_class_by_key[key], 0)
+            else:
+                tier = 0
+            return (tier, -fused_score, key[0], key[1])
+
+        ordered_keys = sorted(relevant_keys, key=_order_key)
         limit = max(1, int(top_k)) if top_k is not None else self.top_k
+
+        # Policy "block": remove clear same-station voltage contradictions from the
+        # answerable hit list while preserving them as auditable suppressed hits.
+        blocked_keys: list[tuple[str, str]] = []
+        eligible_ordered: list[tuple[str, str]] = []
+        for key in ordered_keys:
+            if (
+                self.voltage_mismatch_policy == "block"
+                and context_class_by_key[key] == CONTEXT_VOLTAGE_MISMATCH
+            ):
+                blocked_keys.append(key)
+            else:
+                eligible_ordered.append(key)
+
         selected_keys = [
-            key for key in ordered_keys[:limit] if fused_map[key][2] >= self.min_fused_score
+            key for key in eligible_ordered[:limit] if fused_map[key][2] >= self.min_fused_score
         ]
+
+        def _make_hit(key: tuple[str, str], calibrated_weight: float) -> RetrievedClauseHit:
+            context_class = context_class_by_key[key]
+            return RetrievedClauseHit(
+                revision=rev_by_key[key],
+                bm25_score=bm25_scores[key],
+                vector_score=vector_scores[key],
+                lexical_rank=fused_map[key][0],
+                vector_rank=fused_map[key][1],
+                rrf_score=fused_map[key][2],
+                calibrated_weight=calibrated_weight,
+                matched_terms=matched_terms_map[key],
+                context_status=context_class,
+                context_tier=CONTEXT_TIER.get(context_class, 0),
+            )
+
+        suppressed_hits = tuple(_make_hit(key, 0.0) for key in blocked_keys)
+        guard_records = [
+            {
+                "clause_id": key[0],
+                "revision_id": key[1],
+                "substation": rev_by_key[key].substation,
+                "clause_voltage_kv": int(rev_by_key[key].voltage_kv or 0),
+                "query_voltage_kv": station_context.voltage_for_station(rev_by_key[key].substation),
+                "context_status": context_class_by_key[key],
+                "rrf_score": round(fused_map[key][2], 6),
+                "action": "blocked",
+            }
+            for key in blocked_keys
+        ]
+
         if not selected_keys:
             return RetrievalResult(
                 status="NO_RELEVANT_AUTHORIZED_MATCH",
@@ -335,24 +421,29 @@ class HybridSubstationRanker:
                 authorized_pool_size=n_docs,
                 cache_hit=False,
                 hits=(),
-                diagnostics={"reason": "All candidates fell below min_fused_score threshold."},
+                suppressed_hits=suppressed_hits,
+                diagnostics={
+                    "reason": "All candidates fell below min_fused_score threshold or were voltage-guarded.",
+                    "relevant_candidates": len(relevant_keys),
+                    "station_context": station_context.to_diagnostics(),
+                    "context_class_counts": dict(Counter(context_class_by_key[k] for k in relevant_keys)),
+                    "voltage_guard": {
+                        "policy": self.voltage_mismatch_policy,
+                        "blocked_count": len(blocked_keys),
+                        "blocked": guard_records,
+                    },
+                },
             )
 
         selected_rrf = [fused_map[key][2] for key in selected_keys]
         weights = stable_softmax_weights(selected_rrf, temperature=self.temperature)
-        hits = tuple(
-            RetrievedClauseHit(
-                revision=rev_by_key[key],
-                bm25_score=bm25_scores[key],
-                vector_score=vector_scores[key],
-                lexical_rank=fused_map[key][0],
-                vector_rank=fused_map[key][1],
-                rrf_score=fused_map[key][2],
-                calibrated_weight=weights[idx],
-                matched_terms=matched_terms_map[key],
-            )
-            for idx, key in enumerate(selected_keys)
-        )
+        hits = tuple(_make_hit(key, weights[idx]) for idx, key in enumerate(selected_keys))
+
+        downranked_mismatches = [
+            hit.to_dict()
+            for hit in hits
+            if hit.context_status == CONTEXT_VOLTAGE_MISMATCH
+        ]
         return RetrievalResult(
             status="OK",
             edition=pruned.edition,
@@ -361,9 +452,19 @@ class HybridSubstationRanker:
             authorized_pool_size=n_docs,
             cache_hit=False,
             hits=hits,
+            suppressed_hits=suppressed_hits,
             diagnostics={
                 "relevant_candidates": len(relevant_keys),
                 "rrf_k": self.rrf_k,
                 "weight_sum": round(sum(weights), 6),
+                "station_context": station_context.to_diagnostics(),
+                "context_class_counts": dict(Counter(context_class_by_key[k] for k in relevant_keys)),
+                "voltage_guard": {
+                    "policy": self.voltage_mismatch_policy,
+                    "blocked_count": len(blocked_keys),
+                    "blocked": guard_records,
+                    "downranked_count": len(downranked_mismatches),
+                    "downranked": downranked_mismatches,
+                },
             },
         )
